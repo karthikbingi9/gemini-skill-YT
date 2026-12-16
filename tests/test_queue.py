@@ -89,6 +89,22 @@ class QueueTests(unittest.TestCase):
                 yt.queue(args)
             self.assertEqual(upload.call_count, 1)
 
+    def test_reply_dry_run_and_existing_reply(self):
+        from unittest.mock import Mock
+        text = self.p / "reply.txt"
+        text.write_text("Thank you!")
+        args = yt.parser().parse_args(["reply", "parent", "--text-file", str(text), "--config", str(self.cfg)])
+        client = Mock()
+        with patch.object(google_api, "session", return_value=client) as session, contextlib.redirect_stdout(io.StringIO()):
+            yt.reply(args)
+            session.assert_not_called()
+        args.apply = True
+        parent = {"items": [{"snippet": {"channelId": self.channel}}]}
+        prior = [{"id": "reply", "snippet": {"authorChannelId": {"value": self.channel}, "textOriginal": "Thank you!"}}]
+        with patch.object(google_api, "session", return_value=client), patch.object(google_api, "verify_channel"), patch.object(google_api, "get", return_value=parent), patch.object(google_api, "pages", return_value=prior), contextlib.redirect_stdout(io.StringIO()):
+            yt.reply(args)
+            client.post.assert_not_called()
+
     def test_per_video_metadata(self):
         self.c["video_metadata"] = {"1.mp4": {"title": "Approved title", "description": "Approved description", "tags": ["shorts"]}}
         self.cfg.write_text(json.dumps(self.c))

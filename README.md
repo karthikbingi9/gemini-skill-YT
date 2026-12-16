@@ -35,7 +35,7 @@ On Windows use `.\.venv\Scripts\python.exe` in place of `python` below, or activ
 | yt-thumb / yt-shorts | Local frame-based thumbnails and captioned vertical clips |
 | yt-ideas / yt-stats | Competitor and channel research, popular video discovery, owner analytics |
 | yt-retention | Sampled audience-retention data, local drop detection, transcript alignment |
-| yt-reply / yt-plan | Comment-reply drafts and weekly plans; manual Studio replies/hearts |
+| yt-reply / yt-plan | Comment-reply drafts, optional approved single reply and weekly plans; manual hearts |
 | yt-automation | Numerical file order, Drive or local source, dry run, durable scheduling |
 
 Gemini itself generates scripts, titles, ideas and other editorial drafts. No paid Gemini API key is needed by the Python uploader. Filename-based upload titles and configured common metadata are deterministic, not AI-generated or video-aware. Gemini can draft reviewed per-video metadata in config/local.json using video_metadata, keyed by exact filename. Each entry supports title, description, tags, made_for_kids and contains_synthetic_media. Review in dry run before applying. The suite does not render whole original videos from scripts.
@@ -54,7 +54,7 @@ python scripts/yt.py auth drive
 python scripts/yt.py auth analytics
 python scripts/yt.py auth read
 ```
-   Upload requests youtube.upload and youtube.readonly (channel identity check); Drive uses drive.readonly to discover existing arbitrary files; analytics uses yt-analytics.readonly; public research uses youtube.readonly or an optional restricted YOUTUBE_API_KEY environment variable. Approve the correct YouTube channel/Brand Account. No Gmail permissions, no service-account workaround. Drive read-only is a broad restricted scope: use a dedicated account/folder where appropriate. OAuth verification, consent requirements and refresh-token lifetime depend on project/audience; External Testing tokens may expire after seven days. Reauthorize if revoked. Never use an agent to read the credentials.
+   Upload requests youtube.upload and youtube.readonly (channel identity check); Drive uses drive.readonly to discover existing arbitrary files; analytics uses yt-analytics.readonly and youtube.readonly (required by the current reports endpoint); optional single-reply authorization uses youtube.force-ssl; public research uses youtube.readonly or an optional restricted YOUTUBE_API_KEY environment variable. Approve the correct YouTube channel/Brand Account. No Gmail permissions, no service-account workaround. Drive read-only is a broad restricted scope: use a dedicated account/folder where appropriate. OAuth verification, consent requirements and refresh-token lifetime depend on project/audience; External Testing tokens may expire after seven days. Reauthorize if revoked. Never use an agent to read the credentials.
 5. Credentials and SQLite state are stored under ~/.gemini-youtube-agent by default (override YT_AGENT_STATE with an absolute private persistent path). POSIX directory/file modes are restricted; on Windows use an account-private NTFS directory, verify ACLs, and preferably full-disk encryption. Tokens are plaintext at rest, not a system keychain; protect backups and do not sync this directory to public/cloud storage. Revoke access in Google Account and delete tokens/state when no longer needed, honoring applicable API data deletion requirements. Retain a private state backup while operating to avoid losing duplicate protection.
 
 ## Schedule videos
@@ -99,7 +99,7 @@ python scripts/yt.py comments VIDEO_ID --limit 15
 python scripts/yt.py analytics --start 2026-11-01 --end 2026-11-07
 python scripts/yt.py retention VIDEO_ID --start 2026-11-01 --end 2026-11-07 --duration 120 > curve.txt
 ```
-Popular videos are the API's mostPopular results, not a comprehensive trending list or Google Trends feed. Public views and dates support competitor research; private retention is not accessible for competitors. Analytics results may be delayed, unavailable or sampled; retention causes are hypotheses. Use owner-provided Studio exports for audience online times, CTR, and unavailable metrics. Public comment reads do not post or heart. Use Studio manually for those actions.
+Popular videos are the API's mostPopular results, not a comprehensive trending list or Google Trends feed. Public views and dates support competitor research; private retention is not accessible for competitors. Analytics results may be delayed, unavailable or sampled; retention causes are hypotheses. Use owner-provided Studio exports for audience online times, CTR, and unavailable metrics. Public comment reads do not post or heart. For an optional owner-reviewed single reply, save approved text to a local file, authorize `python scripts/yt.py auth reply` (the separate, broader youtube.force-ssl scope), then run `python scripts/yt.py reply COMMENT_ID --text-file reply.txt`. After inspecting the preview, the owner can run the same command with `--apply`. It checks the channel and existing identical replies; do not retry after an uncertain response until you inspect Studio. No automatic bulk replies or hearts; use Studio for hearts.
 
 Example prompts in Gemini or Antigravity:
 - "Use yt-ideas to research these three competitor handles, compare recent videos and propose ten original Shorts."

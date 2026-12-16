@@ -124,6 +124,35 @@ def report(args):
                          "maxResults": 100, "textFormat": "plainText"}, args.limit)))
 
 
+def reply(args):
+    """Send only a specific, owner-reviewed reply on the authorized channel."""
+    c = core.config(args.config)
+    message = Path(args.text_file).read_text(encoding="utf-8").strip()
+    if not message or len(message) > 10000:
+        raise ValueError("Reply text must be nonempty and at most 10000 characters")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,200}", args.parent_id):
+        raise ValueError("Invalid parent comment ID")
+    body = {"snippet": {"parentId": args.parent_id, "textOriginal": message}}
+    if not args.apply:
+        output({"dry_run": True, "channel_id": c["channel_id"], "body": body})
+        return
+    s = api.session("reply")
+    api.verify_channel(s, c["channel_id"])
+    parent = api.get(s, api.YT + "comments", {"part": "snippet", "id": args.parent_id}).get("items", [])
+    if len(parent) != 1 or parent[0]["snippet"].get("channelId") != c["channel_id"] or parent[0]["snippet"].get("parentId"):
+        raise ValueError("Parent must be a top-level comment on the authorized channel")
+    for item in api.pages(s, api.YT + "comments", {"part": "snippet", "parentId": args.parent_id, "maxResults": 100, "textFormat": "plainText"}):
+        snippet = item["snippet"]
+        if snippet.get("authorChannelId", {}).get("value") == c["channel_id"] and snippet.get("textOriginal", snippet.get("textDisplay", "")).strip() == message:
+            output({"status": "already_replied", "id": item["id"]})
+            return
+    # No retry on POST: if outcome is uncertain, inspect Studio first.
+    r = s.post(api.YT + "comments", params={"part": "snippet"}, json=body, timeout=60, allow_redirects=False)
+    if not r.ok:
+        raise ValueError("Reply failed: HTTP " + str(r.status_code) + "; check Studio before retrying")
+    output({"status": "posted", "id": r.json()["id"]})
+
+
 def analytics(args):
     from datetime import date
     if date.fromisoformat(args.start) > date.fromisoformat(args.end):
@@ -174,6 +203,12 @@ def parser():
             g.add_argument("--video-id", help="Owner-verified matching upload")
             g.add_argument("--confirmed-not-uploaded", action="store_true",
                            help="Only after owner verified no upload exists in Studio")
+    x = sub.add_parser("reply", help="Preview or send a single reviewed comment reply")
+    x.add_argument("parent_id")
+    x.add_argument("--text-file", required=True)
+    x.add_argument("--config", default="config/local.json")
+    x.add_argument("--apply", action="store_true")
+    x.set_defaults(run=reply)
     for name in ("channel", "recent", "trends", "comments"):
         x = sub.add_parser(name)
         if name in ("channel", "recent"):

@@ -14,7 +14,9 @@ SCOPES = {
     "upload": ["https://www.googleapis.com/auth/youtube.upload",
                "https://www.googleapis.com/auth/youtube.readonly"],
     "drive": ["https://www.googleapis.com/auth/drive.readonly"],
-    "analytics": ["https://www.googleapis.com/auth/yt-analytics.readonly"],
+    "analytics": ["https://www.googleapis.com/auth/yt-analytics.readonly",
+                  "https://www.googleapis.com/auth/youtube.readonly"],
+    "reply": ["https://www.googleapis.com/auth/youtube.force-ssl"],
 }
 TRANSIENT = {429, 500, 502, 503, 504}
 
