@@ -22,84 +22,85 @@ def queue(args):
     c = core.config(args.config)
     if args.apply and not (c["allow_live_uploads"] and c["rights_confirmed"]):
         raise ValueError("Live uploads require allow_live_uploads and rights_confirmed")
-    state = core.State(api.root() / "uploads.sqlite")
-    channel = c["channel_id"]
-    old = state.rows(channel)
-    if any(r["status"] == "pending" for r in old):
-        raise ValueError("Pending upload: run status and reconcile first")
-    drive = api.session("drive") if c["source"] == "drive" else None
-    files = api.drive_files(drive, c["folder_id"]) if drive else list(core.local_files(c["folder"]))
-    available = core.slots(c)
-    # Apply downloads and hashes every candidate before assigning a slot.
-    # Drive dry-run uses IDs only; content duplicates may be skipped on apply.
-    if not args.apply:
-        items = [{"source": f["id"], "name": f["name"], "utc": t,
-                  "local": datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(ZoneInfo(c["timezone"])).isoformat(),
-                  "metadata": core.metadata(c, f["name"], t)}
-                 for f, t in core.plan(files, old, available)]
-        output({"dry_run": True, "channel_id": channel, "source": c["source"],
-                "drive_content_dedup_deferred": bool(drive), "queue": items})
-        return
-    yt = api.session("upload")
-    api.verify_channel(yt, channel)
-    used = {r["slot"] for r in old}
-    seen = {r["source"] for r in old}
-    hashes = {r["sha"] for r in old}
-    available = [t for t in available if t not in used]
-    for f in files:
-        if not available:
-            break
-        if f["id"] in seen or f.get("sha") in hashes:
-            continue
-        with tempfile.TemporaryDirectory(prefix="video-", dir=api.root()) as temp:
-            suffix = Path(f["name"]).suffix.lower()
-            path = Path(temp) / ("asset" + suffix)
-            if drive:
-                api.download(drive, f, path)
-            else:
-                shutil.copyfile(f["path"], path)
-            sha = core.digest(path)
-            if not drive and sha != f["sha"]:
-                raise ValueError("Local file changed since scanning; retry after it stabilizes")
-            if sha in hashes:
+    with core.State(api.root() / "uploads.sqlite") as state:
+        channel = c["channel_id"]
+        old = state.rows(channel)
+        if any(r["status"] == "pending" for r in old):
+            raise ValueError("Pending upload: run status and reconcile first")
+        drive = api.session("drive") if c["source"] == "drive" else None
+        files = api.drive_files(drive, c["folder_id"]) if drive else list(core.local_files(c["folder"]))
+        available = core.slots(c)
+        # Apply downloads and hashes every candidate before assigning a slot.
+        # Drive dry-run uses IDs only; content duplicates may be skipped on apply.
+        if not args.apply:
+            items = [{"source": f["id"], "name": f["name"], "utc": t,
+                      "local": datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(ZoneInfo(c["timezone"])).isoformat(),
+                      "metadata": core.metadata(c, f["name"], t)}
+                     for f, t in core.plan(files, old, available)]
+            output({"dry_run": True, "channel_id": channel, "source": c["source"],
+                    "drive_content_dedup_deferred": bool(drive), "queue": items})
+            return
+        yt = api.session("upload")
+        api.verify_channel(yt, channel)
+        used = {r["slot"] for r in old}
+        seen = {r["source"] for r in old}
+        hashes = {r["sha"] for r in old}
+        available = [t for t in available if t not in used]
+        for f in files:
+            if not available:
+                break
+            if f["id"] in seen or f.get("sha") in hashes:
                 continue
-            f["sha"] = sha
-            t = available.pop(0)
-            if datetime.fromisoformat(t.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
-                raise ValueError("Planned publish time elapsed; refusing upload")
-            body = core.metadata(c, f["name"], t)
-            state.reserve(channel, f, t)
-            video = api.upload(yt, path, body)
-            state.complete(channel, f["id"], video)
-            seen.add(f["id"])
-            hashes.add(sha)
-            output({"status": "uploaded", "id": video, "name": f["name"], "publishAt_requested": t})
-    output({"queue_finished": True, "unused_slots": available})
+            with tempfile.TemporaryDirectory(prefix="video-", dir=api.root()) as temp:
+                suffix = Path(f["name"]).suffix.lower()
+                path = Path(temp) / ("asset" + suffix)
+                if drive:
+                    api.download(drive, f, path)
+                else:
+                    shutil.copyfile(f["path"], path)
+                sha = core.digest(path)
+                if not drive and sha != f["sha"]:
+                    raise ValueError("Local file changed since scanning; retry after it stabilizes")
+                if sha in hashes:
+                    continue
+                f["sha"] = sha
+                t = available.pop(0)
+                if datetime.fromisoformat(t.replace("Z", "+00:00")) <= datetime.now(timezone.utc):
+                    raise ValueError("Planned publish time elapsed; refusing upload")
+                body = core.metadata(c, f["name"], t)
+                state.reserve(channel, f, t)
+                video = api.upload(yt, path, body)
+                state.complete(channel, f["id"], video)
+                seen.add(f["id"])
+                hashes.add(sha)
+                output({"status": "uploaded", "id": video, "name": f["name"], "publishAt_requested": t})
+        output({"queue_finished": True, "unused_slots": available})
 
 
 def status(args):
     c = core.config(args.config)
-    output(core.State(api.root() / "uploads.sqlite").rows(c["channel_id"]))
+    with core.State(api.root() / "uploads.sqlite") as state:
+        output(state.rows(c["channel_id"]))
 
 
 def resolve(args):
     c = core.config(args.config)
-    state = core.State(api.root() / "uploads.sqlite")
-    pending = [r for r in state.rows(c["channel_id"]) if r["status"] == "pending" and r["source"] == args.source_id]
-    if len(pending) != 1:
-        raise ValueError("No matching pending record")
-    if args.video_id:
-        if not re.fullmatch(r"[A-Za-z0-9_-]{11}", args.video_id):
-            raise ValueError("Invalid video ID")
-        yt = api.session("upload")
-        api.verify_channel(yt, c["channel_id"])
-        videos = api.get(yt, api.YT + "videos", {"part": "snippet,status", "id": args.video_id}).get("items", [])
-        if len(videos) != 1 or videos[0]["snippet"]["channelId"] != c["channel_id"]:
-            raise ValueError("Video not found on authorized channel")
-        state.complete(c["channel_id"], args.source_id, args.video_id)
-    else:
-        state.clear(c["channel_id"], args.source_id)
-    output({"resolved": args.source_id})
+    with core.State(api.root() / "uploads.sqlite") as state:
+        pending = [r for r in state.rows(c["channel_id"]) if r["status"] == "pending" and r["source"] == args.source_id]
+        if len(pending) != 1:
+            raise ValueError("No matching pending record")
+        if args.video_id:
+            if not re.fullmatch(r"[A-Za-z0-9_-]{11}", args.video_id):
+                raise ValueError("Invalid video ID")
+            yt = api.session("upload")
+            api.verify_channel(yt, c["channel_id"])
+            videos = api.get(yt, api.YT + "videos", {"part": "snippet,status", "id": args.video_id}).get("items", [])
+            if len(videos) != 1 or videos[0]["snippet"]["channelId"] != c["channel_id"]:
+                raise ValueError("Video not found on authorized channel")
+            state.complete(c["channel_id"], args.source_id, args.video_id)
+        else:
+            state.clear(c["channel_id"], args.source_id)
+        output({"resolved": args.source_id})
 
 
 def report(args):

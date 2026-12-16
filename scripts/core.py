@@ -141,6 +141,12 @@ class State:
           video_id TEXT, PRIMARY KEY(channel,source),
           UNIQUE(channel,sha), UNIQUE(channel,slot))""")
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self.db.close()
+
     def rows(self, channel):
         return [dict(r) for r in self.db.execute(
             "SELECT * FROM uploads WHERE channel=? ORDER BY slot", (channel,))]
