@@ -1,0 +1,20 @@
+{
+  "channel_id": "UC_REPLACE_WITH_CHANNEL_ID",
+  "source": "drive",
+  "folder_id": "REPLACE_WITH_FOLDER_ID",
+  "folder": "../videos",
+  "timezone": "Asia/Kolkata",
+  "times": [
+    "05:00",
+    "07:00",
+    "09:00"
+  ],
+  "days_ahead": 1,
+  "made_for_kids": false,
+  "contains_synthetic_media": false,
+  "category_id": "22",
+  "description": "",
+  "tags": [],
+  "rights_confirmed": false,
+  "allow_live_uploads": false
+}
