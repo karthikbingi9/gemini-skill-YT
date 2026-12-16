@@ -52,6 +52,25 @@ def config(path):
         raise ValueError("category_id must be a numeric string")
     if any(x in c.get("description", "") for x in "<>"):
         raise ValueError("Description cannot contain angle brackets")
+    c.setdefault("allow_live_uploads", False)
+    c.setdefault("rights_confirmed", False)
+    overrides = c.get("video_metadata", {})
+    if not isinstance(overrides, dict):
+        raise ValueError("video_metadata must map exact filenames to metadata objects")
+    for name, item in overrides.items():
+        if not isinstance(name, str) or not name or not isinstance(item, dict):
+            raise ValueError("Invalid per-video metadata")
+        if set(item) - {"title", "description", "tags", "made_for_kids", "contains_synthetic_media"}:
+            raise ValueError("Unknown per-video metadata field")
+        if "title" in item and (not isinstance(item["title"], str) or not item["title"].strip() or len(item["title"]) > 100 or any(x in item["title"] for x in "<>")):
+            raise ValueError("Per-video title must be 1–100 characters without angle brackets")
+        if "description" in item and (not isinstance(item["description"], str) or len(item["description"].encode()) > 5000 or any(x in item["description"] for x in "<>")):
+            raise ValueError("Invalid per-video description")
+        if "tags" in item and (not isinstance(item["tags"], list) or any(not isinstance(t, str) or not t or "<" in t or ">" in t for t in item["tags"]) or sum(len(t)+3 for t in item["tags"]) > 500):
+            raise ValueError("Invalid per-video tags")
+        for k in ("made_for_kids", "contains_synthetic_media"):
+            if k in item and type(item[k]) is not bool:
+                raise ValueError("Per-video disclosure must be boolean")
     if c["source"] == "local":
         c["folder"] = str((p.parent / c["folder"]).resolve())
     return c
@@ -99,13 +118,15 @@ def slots(c, now=None):
 def metadata(c, name, slot):
     title = Path(name).stem.replace("_", " ").strip()
     title = re.sub(r"[<>]", "", title).strip()[:100]
+    override = c.get("video_metadata", {}).get(name, {})
+    title = override.get("title", title)
     if not title:
         raise ValueError("Filename does not provide a valid title")
-    return {"snippet": {"title": title, "description": c.get("description", ""),
-                        "tags": c.get("tags", []), "categoryId": c.get("category_id", "22")},
+    return {"snippet": {"title": title, "description": override.get("description", c.get("description", "")),
+                        "tags": override.get("tags", c.get("tags", [])), "categoryId": c.get("category_id", "22")},
             "status": {"privacyStatus": "private", "publishAt": slot,
-                       "selfDeclaredMadeForKids": c["made_for_kids"],
-                       "containsSyntheticMedia": c.get("contains_synthetic_media", False)}}
+                       "selfDeclaredMadeForKids": override.get("made_for_kids", c["made_for_kids"]),
+                       "containsSyntheticMedia": override.get("contains_synthetic_media", c.get("contains_synthetic_media", False))}}
 
 
 class State:

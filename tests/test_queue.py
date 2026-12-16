@@ -57,7 +57,7 @@ class QueueTests(unittest.TestCase):
 
     def test_config_and_dry_run(self):
         c = core.config(self.cfg)
-        self.assertEqual(c["folder"], str(self.p))
+        self.assertEqual(c["folder"], str(self.p.resolve()))
         args = yt.parser().parse_args(["queue", "--config", str(self.cfg)])
         with patch.object(google_api, "root", return_value=self.p), patch.object(google_api, "upload") as upload:
             with contextlib.redirect_stdout(io.StringIO()) as out:
@@ -88,6 +88,18 @@ class QueueTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 yt.queue(args)
             self.assertEqual(upload.call_count, 1)
+
+    def test_per_video_metadata(self):
+        self.c["video_metadata"] = {"1.mp4": {"title": "Approved title", "description": "Approved description", "tags": ["shorts"]}}
+        self.cfg.write_text(json.dumps(self.c))
+        c = core.config(self.cfg)
+        body = core.metadata(c, "1.mp4", self.slots[0])
+        self.assertEqual(body["snippet"]["title"], "Approved title")
+        self.assertEqual(body["snippet"]["tags"], ["shorts"])
+        self.c["video_metadata"]["1.mp4"]["title"] = "<bad>"
+        self.cfg.write_text(json.dumps(self.c))
+        with self.assertRaises(ValueError):
+            core.config(self.cfg)
 
     def test_metadata_and_url_validation(self):
         self.assertEqual(core.metadata(self.c, "1.mp4", self.slots[0])["status"]["privacyStatus"], "private")

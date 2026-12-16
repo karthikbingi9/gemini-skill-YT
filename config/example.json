@@ -16,5 +16,6 @@
   "description": "",
   "tags": [],
   "rights_confirmed": false,
-  "allow_live_uploads": false
+  "allow_live_uploads": false,
+  "video_metadata": {}
 }

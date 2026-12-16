@@ -28,13 +28,19 @@ def root():
 
 
 def save_private(path, content):
-    tmp = path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(content)
-    if os.name != "nt":
-        tmp.chmod(0o600)
-    tmp.replace(path)
+    import tempfile
+    fd, name = tempfile.mkstemp(prefix=".token-", dir=path.parent)
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        if os.name != "nt":
+            tmp.chmod(0o600)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def session(role, authorize=False):
