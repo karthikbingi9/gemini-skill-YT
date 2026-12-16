@@ -1,0 +1,31 @@
+name: Offline tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ['3.11', '3.12']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pip check
+      - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q scripts .agents/skills tests
+      - run: python scripts/yt.py --help
+      - run: python .agents/skills/yt-title/titlecheck.py formulas
+      - run: python .agents/skills/yt-retention/retention.py drops examples/curve.txt --srt examples/transcript.srt
+      - run: python .agents/skills/yt-ideas/outliers.py examples/videos.tsv --top 5
+      - run: python .agents/skills/yt-seo/seocheck.py --help
+      - run: python .agents/skills/yt-thumb/thumbs.py --help
+      - run: python .agents/skills/yt-shorts/shorts.py --help
